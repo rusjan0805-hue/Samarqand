@@ -1,0 +1,562 @@
+<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Tinch Kvartal ā€” 3D (Minimap + Piyoda + Spidometr)</title>
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0; overflow: hidden; background: #0f172a;
+      font-family: "DejaVu Sans", Arial, sans-serif; color: #eef2f7;
+      touch-action: none; user-select: none;
+    }
+    .top-left-hud {
+      position: fixed; top: 10px; left: 10px; z-index: 25;
+      background: rgba(15, 23, 42, 0.36); border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 10px; padding: 6px 10px; font-size: 11px; line-height: 1.45;
+      pointer-events: none; backdrop-filter: blur(4px);
+    }
+    .top-left-hud b { color: #f8fafc; }
+    .nav-pill {
+      margin-top: 4px; display: inline-flex; align-items: center; gap: 6px;
+      padding: 2px 8px; border-radius: 999px; background: rgba(250, 204, 21, 0.2);
+      border: 1px solid rgba(250, 204, 21, 0.65); color: #fef08a; font-size: 10.5px; font-weight: 700;
+    }
+    .top-right-menu {
+      position: fixed; top: 10px; right: 10px; z-index: 30;
+      display: flex; flex-direction: column; align-items: flex-end; gap: 6px;
+    }
+    .menu-btn {
+      width: 44px; height: 40px; border-radius: 10px;
+      background: rgba(15, 23, 42, 0.72); border: 1px solid rgba(148, 163, 184, 0.55);
+      color: #f8fafc; font-size: 19px; font-weight: 700; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .menu-panel {
+      display: none; width: min(82vw, 340px); background: rgba(15, 23, 42, 0.9);
+      border: 1px solid #475569; border-radius: 12px; padding: 9px; backdrop-filter: blur(8px);
+    }
+    .menu-panel.open { display: block; }
+    .actions { display: flex; flex-wrap: wrap; gap: 6px; }
+    .panel-meta {
+      margin-top: 7px; font-size: 10.5px; color: #cbd5e1;
+      display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px;
+    }
+    button.act {
+      background: #2ea043; color: #fff; border: 0; padding: 6px 8px;
+      border-radius: 7px; cursor: pointer; font-weight: 700; font-size: 10.5px;
+    }
+    button.alt { background: #2563eb; }
+    button.green2 { background: #059669; }
+    button.carbtn { background: #d97706; }
+    button.hpbtn { background: #dc2626; }
+    button.fuelbtn { background: #7c3aed; }
+    button.rotbtn { background: #0f766e; }
+    button.walkbtn { background: #eab308; color: #0f172a; }
+    button.danger { background: #64748b; }
+    button.act:disabled { background: #475569; color: #94a3b8; cursor: not-allowed; }
+    .hit-alert {
+      position: fixed; top: 44%; left: 50%; transform: translate(-50%, -50%) scale(0.95);
+      z-index: 35; background: rgba(127, 29, 29, 0.86); border: 1.5px solid rgba(254, 202, 202, 0.75);
+      color: #fff; padding: 10px 18px; border-radius: 12px; font-size: 14px; font-weight: 700;
+      opacity: 0; pointer-events: none; transition: opacity 0.25s ease, transform 0.25s ease; text-align: center;
+    }
+    .hit-alert.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+    .minimap-box {
+      position: fixed; bottom: 98px; left: 12px; z-index: 23; width: 104px; height: 104px;
+      border-radius: 12px; background: rgba(15, 23, 42, 0.72); border: 1.5px solid rgba(148, 163, 184, 0.55);
+      overflow: hidden; pointer-events: none; backdrop-filter: blur(4px);
+    }
+    #minimap { width: 104px; height: 104px; display: block; }
+    .dash-wrap {
+      position: fixed; bottom: 10px; left: 50%; transform: translateX(-50%); z-index: 22;
+      display: flex; align-items: center; gap: 10px; background: rgba(15, 23, 42, 0.62);
+      border: 1px solid rgba(148, 163, 184, 0.35); border-radius: 14px; padding: 6px 12px;
+      backdrop-filter: blur(5px); pointer-events: none;
+    }
+    .gauges { display: flex; flex-direction: column; gap: 5px; min-width: 112px; font-size: 10.5px; }
+    .g-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .g-bar { width: 66px; height: 7px; border-radius: 4px; background: rgba(51, 65, 85, 0.85); overflow: hidden; }
+    .g-fill { height: 100%; width: 100%; transition: width 0.15s ease; }
+    .steer-pad { position: fixed; bottom: 14px; left: 12px; z-index: 20; display: flex; gap: 22px; }
+    .pedal-pad { position: fixed; bottom: 14px; right: 12px; z-index: 20; display: flex; flex-direction: column; gap: 18px; }
+    .pad-btn {
+      width: 72px; height: 66px; font-size: 24px; background: rgba(30, 41, 59, 0.84);
+      border: 1.5px solid rgba(148, 163, 184, 0.65); border-radius: 16px; color: #f8fafc;
+      display: flex; align-items: center; justify-content: center; touch-action: none;
+    }
+    .pedal-pad .pad-btn { width: 76px; height: 54px; font-size: 20px; }
+    .pad-btn.active, .pad-btn:active { background: #2563eb; border-color: #93c5fd; }
+    @media (max-width: 720px) and (orientation: landscape) {
+      .minimap-box { width: 88px; height: 88px; bottom: 92px; left: 10px; }
+      #minimap { width: 88px; height: 88px; }
+      .dash-wrap { bottom: 6px; padding: 4px 10px; transform: translateX(-50%) scale(0.9); }
+      .steer-pad { left: 10px; bottom: 10px; gap: 26px; }
+      .pedal-pad { right: 10px; bottom: 10px; gap: 20px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="top-left-hud">
+    <div>Vaqt: <b id="timerTxt">--</b> &nbsp;|&nbsp; Pul: <b id="money">0</b> &nbsp;|&nbsp; <b id="modeTxt">Mashina</b></div>
+    <div id="msg">Bozor (sariq) / Novvoyxona (ko'k) -> Ombor (yashil)</div>
+    <div class="nav-pill" id="navPill">&#10148; Bozor: --m</div>
+  </div>
+
+  <div class="top-right-menu">
+    <button type="button" class="menu-btn" id="menuBtn" aria-label="Menyu">&#9776;</button>
+    <div class="menu-panel" id="menuPanel">
+      <div class="actions">
+        <button class="act walkbtn" id="walkBtn">Tushish (E)</button>
+        <button class="act" id="houseBtn">Uy (500)</button>
+        <button class="act alt" id="shopBtn">Do'kon (800)</button>
+        <button class="act green2" id="greenBtn">Issiqxona (700)</button>
+        <button class="act carbtn" id="carBtn">Mashina</button>
+        <button class="act hpbtn" id="repairBtn">Ta'mir (100)</button>
+        <button class="act fuelbtn" id="refuelBtn">Benzin (120)</button>
+        <button class="act rotbtn" id="rotateBtn">Yotqizish</button>
+        <button class="act danger" id="resetBtn">Qayta</button>
+      </div>
+      <div class="panel-meta">
+        <span>Passiv: <b id="passiveTxt">0</b>/8s</span>
+        <span>Uy:<b id="house">0</b>/3</span>
+        <span>Do'kon:<b id="shop">0</b>/2</span>
+        <span>Issiqxona:<b id="green">0</b>/2</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="hit-alert" id="hitAlert">Urilding! HP yo'qotding</div>
+
+  <div class="minimap-box">
+    <canvas id="minimap" width="104" height="104"></canvas>
+  </div>
+
+  <div class="dash-wrap">
+    <canvas id="speedo" width="86" height="54"></canvas>
+    <div class="gauges">
+      <div class="g-row"><span>HP</span><div class="g-bar"><div class="g-fill" id="hpFill" style="background:#22c55e"></div></div><b id="hpTxt">100</b></div>
+      <div class="g-row"><span>Benzin</span><div class="g-bar"><div class="g-fill" id="fuelFill" style="background:#22c55e"></div></div><b id="fuelTxt">100</b></div>
+    </div>
+  </div>
+
+  <div class="steer-pad">
+    <button class="pad-btn" data-key="a" aria-label="Chapga">&#9664;</button>
+    <button class="pad-btn" data-key="d" aria-label="Ongga">&#9654;</button>
+  </div>
+  <div class="pedal-pad">
+    <button class="pad-btn" data-key="w" aria-label="Gaz">&#9650;</button>
+    <button class="pad-btn" data-key="s" aria-label="Tormoz">&#9660;</button>
+  </div>
+
+  <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
+  <script>
+    const el = id => document.getElementById(id);
+    const msgEl = el('msg');
+
+    window.addEventListener('error', e => {
+      msgEl.textContent = 'Xato: ' + (e.message || 'skript');
+    });
+
+    if (typeof THREE === 'undefined') {
+      msgEl.textContent = "Three.js yuklanmadi ā€” Safari/havolada oching";
+      throw new Error('THREE undefined');
+    }
+
+    const CARS = [
+      { name: 'Sedan', color: 0xef4444, roof: 0xfca5a5, maxSpd: 0.44, accel: 0.017, bonus: 0, cost: 0, type: 'sedan', fuelBurn: 0.22 },
+      { name: 'Furgon', color: 0x38bdf8, roof: 0xe0f2fe, maxSpd: 0.36, accel: 0.013, bonus: 130, cost: 1100, type: 'van', fuelBurn: 0.28 },
+      { name: 'Pikap', color: 0xf97316, roof: 0xffedd5, maxSpd: 0.49, accel: 0.020, bonus: 200, cost: 2300, type: 'pickup', fuelBurn: 0.32 }
+    ];
+    const houseCosts = [500, 1200, 2500], shopCosts = [800, 1800], greenCosts = [700, 1600];
+
+    const saved = JSON.parse(localStorage.getItem('tinch_kvartal_3d_v2') || '{}');
+    let money = saved.money ?? 0, hp = saved.hp ?? 100, fuel = saved.fuel ?? 100;
+    let house = saved.house ?? 0, shop = saved.shop ?? 0, green = saved.green ?? 0;
+    let unlockedCars = saved.unlockedCars ?? [0], currentCarIdx = saved.currentCarIdx ?? 0;
+    let cargo = null, hitCooldown = 0, isOnFoot = false;
+
+    const menuPanel = el('menuPanel'), hitAlert = el('hitAlert');
+    const speedoCtx = el('speedo').getContext('2d');
+    const miniCanvas = el('minimap'), miniCtx = miniCanvas.getContext('2d');
+
+    el('menuBtn').addEventListener('click', () => menuPanel.classList.toggle('open'));
+
+    let alertTimer = null;
+    function showHitAlert(text = "Urilding! HP yo'qotding") {
+      hitAlert.textContent = text; hitAlert.classList.add('show');
+      clearTimeout(alertTimer); alertTimer = setTimeout(() => hitAlert.classList.remove('show'), 3500);
+    }
+
+    function drawSpeedometer(kmh) {
+      const c = speedoCtx, w = el('speedo').width, h = el('speedo').height;
+      c.clearRect(0, 0, w, h);
+      const cx = w / 2, cy = h - 6, r = 34;
+      c.lineWidth = 6; c.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+      c.beginPath(); c.arc(cx, cy, r, Math.PI, 0, false); c.stroke();
+      const ratio = Math.min(1, Math.max(0, kmh / 140));
+      c.strokeStyle = ratio > 0.75 ? '#ef4444' : ratio > 0.45 ? '#f59e0b' : '#22c55e';
+      c.beginPath(); c.arc(cx, cy, r, Math.PI, Math.PI + Math.PI * ratio, false); c.stroke();
+      const angle = Math.PI + Math.PI * ratio;
+      c.strokeStyle = '#f8fafc'; c.lineWidth = 2;
+      c.beginPath(); c.moveTo(cx, cy); c.lineTo(cx + Math.cos(angle) * (r - 4), cy + Math.sin(angle) * (r - 4)); c.stroke();
+      c.fillStyle = '#f8fafc'; c.font = 'bold 11px Arial'; c.textAlign = 'center';
+      c.fillText(`${Math.round(kmh)} km/h`, cx, cy - 12);
+    }
+
+    function save() {
+      localStorage.setItem('tinch_kvartal_3d_v2', JSON.stringify({ money, hp, fuel, house, shop, green, unlockedCars, currentCarIdx }));
+    }
+    function passiveIncome() { return shop * 150 + green * 90 + (house >= 2 ? 70 : 0); }
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x87b5e6);
+    scene.fog = new THREE.Fog(0x87b5e6, 55, 135);
+
+    const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.1, 200);
+    const renderer = new THREE.WebGLRenderer({ antialias: false });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    renderer.domElement.style.cssText = 'position:fixed;inset:0;z-index:1;';
+    document.body.appendChild(renderer.domElement);
+
+    scene.add(new THREE.AmbientLight(0xffffff, 0.8));
+    const sun = new THREE.DirectionalLight(0xfff4d6, 0.85);
+    sun.position.set(25, 45, 20); scene.add(sun);
+
+    const navArrow = new THREE.Group();
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(1.4, 3.2, 6), new THREE.MeshBasicMaterial({ color: 0xfacc15 }));
+    cone.rotation.x = Math.PI; cone.position.y = 11.5; navArrow.add(cone); scene.add(navArrow);
+
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(180, 180), new THREE.MeshLambertMaterial({ color: 0x2d5a3c }));
+    ground.rotation.x = -Math.PI / 2; scene.add(ground);
+
+    const roadMat = new THREE.MeshLambertMaterial({ color: 0x334155 });
+    const roadH = new THREE.Mesh(new THREE.PlaneGeometry(140, 11), roadMat);
+    roadH.rotation.x = -Math.PI / 2; roadH.position.y = 0.02; scene.add(roadH);
+    const roadV = new THREE.Mesh(new THREE.PlaneGeometry(11, 140), roadMat);
+    roadV.rotation.x = -Math.PI / 2; roadV.position.y = 0.02; scene.add(roadV);
+
+    const dashMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0 });
+    for (let i = -60; i <= 60; i += 8) {
+      if (Math.abs(i) < 7) continue;
+      const d1 = new THREE.Mesh(new THREE.PlaneGeometry(4, 0.25), dashMat);
+      d1.rotation.x = -Math.PI / 2; d1.position.set(i, 0.04, 0); scene.add(d1);
+      const d2 = new THREE.Mesh(new THREE.PlaneGeometry(0.25, 4), dashMat);
+      d2.rotation.x = -Math.PI / 2; d2.position.set(0, 0.04, i); scene.add(d2);
+    }
+
+    function makeBuilding(x, z, w, h, d, color) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color }));
+      m.position.set(x, h / 2, z); scene.add(m); return m;
+    }
+    const bazar = makeBuilding(-20, -16, 9, 5, 8, 0xd97706);
+    const bakery = makeBuilding(20, -16, 9, 5, 8, 0x0284c7);
+    const ombor = makeBuilding(20, 16, 10, 5.5, 8, 0x16a34a);
+    const gas = makeBuilding(-20, 16, 8, 4, 8, 0x7e22ce);
+
+    const houseGroup = new THREE.Group(); houseGroup.position.set(-10, 0, 26); scene.add(houseGroup);
+    const shopGroup = new THREE.Group(); shopGroup.position.set(10, 0, -26); scene.add(shopGroup);
+    const greenGroup = new THREE.Group(); greenGroup.position.set(10, 0, 26); scene.add(greenGroup);
+
+    function rebuildPlots() {
+      houseGroup.clear();
+      const hh = 1.6 + house * 2.1;
+      const hBody = new THREE.Mesh(new THREE.BoxGeometry(6 + house, hh, 6 + house), new THREE.MeshLambertMaterial({ color: [0x64748b, 0x92400e, 0x2563eb, 0xd97706][house] }));
+      hBody.position.y = hh / 2; houseGroup.add(hBody);
+      if (house >= 1) {
+        const roof = new THREE.Mesh(new THREE.ConeGeometry((5 + house) * 0.9, 2.8, 4), new THREE.MeshLambertMaterial({ color: 0x991b1b }));
+        roof.position.y = hh + 1.4; roof.rotation.y = Math.PI / 4; houseGroup.add(roof);
+      }
+      shopGroup.clear();
+      const sh = 1.4 + shop * 2.2;
+      const sBody = new THREE.Mesh(new THREE.BoxGeometry(6 + shop * 1.4, sh, 5 + shop), new THREE.MeshLambertMaterial({ color: [0x475569, 0x0ea5e9, 0x10b981][shop] }));
+      sBody.position.y = sh / 2; shopGroup.add(sBody);
+      greenGroup.clear();
+      const gh = 1.0 + green * 1.4;
+      const gBody = new THREE.Mesh(new THREE.BoxGeometry(6 + green * 1.5, gh, 5 + green), new THREE.MeshLambertMaterial({ color: [0x3f6212, 0x16a34a, 0x22c55e][green], transparent: green > 0, opacity: green > 0 ? 0.85 : 1 }));
+      gBody.position.y = gh / 2; greenGroup.add(gBody);
+    }
+    rebuildPlots();
+
+    const trees = [[-36, -10], [-36, 10], [36, -12], [36, 12], [-10, -34], [28, -32], [28, 32], [-30, 32]];
+    trees.forEach(([x, z]) => {
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.5, 2.2, 6), new THREE.MeshLambertMaterial({ color: 0x78350f }));
+      trunk.position.set(x, 1.1, z);
+      const top = new THREE.Mesh(new THREE.ConeGeometry(2.2, 4.5, 7), new THREE.MeshLambertMaterial({ color: 0x166534 }));
+      top.position.set(x, 4, z); scene.add(trunk, top);
+    });
+
+    function createCarMesh(color, roofColor, type = 'sedan') {
+      const g = new THREE.Group();
+      const bodyMat = new THREE.MeshLambertMaterial({ color });
+      const glassMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
+      const wheelMat = new THREE.MeshLambertMaterial({ color: 0x0f172a });
+      const lightMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+      const tailMat = new THREE.MeshBasicMaterial({ color: 0xf87171 });
+      const len = type === 'van' ? 4.8 : type === 'pickup' ? 4.6 : 4.2;
+      const wid = type === 'van' ? 2.5 : 2.3;
+      const body = new THREE.Mesh(new THREE.BoxGeometry(wid, 0.85, len), bodyMat); body.position.y = 0.78; g.add(body);
+      const cabLen = type === 'van' ? 3.5 : type === 'pickup' ? 1.8 : 2.2;
+      const cabZ = type === 'van' ? 0.2 : type === 'pickup' ? -0.5 : 0.1;
+      const cabH = type === 'van' ? 1.1 : 0.82;
+      const cab = new THREE.Mesh(new THREE.BoxGeometry(wid - 0.25, cabH, cabLen), new THREE.MeshLambertMaterial({ color: roofColor }));
+      cab.position.set(0, 1.2 + cabH / 2 - 0.05, cabZ); g.add(cab);
+      const win = new THREE.Mesh(new THREE.BoxGeometry(wid - 0.4, cabH * 0.6, cabLen + 0.06), glassMat);
+      win.position.set(0, 1.22 + cabH / 2 - 0.05, cabZ); g.add(win);
+      const wheels = [], wheelGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.35, 10); wheelGeo.rotateZ(Math.PI / 2);
+      const wx = wid / 2 + 0.05, wz = len / 2 - 0.85;
+      [[-wx, wz], [wx, wz], [-wx, -wz], [wx, -wz]].forEach(([x, z]) => {
+        const w = new THREE.Mesh(wheelGeo, wheelMat); w.position.set(x, 0.42, z); g.add(w); wheels.push(w);
+      });
+      const fl = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.22, 0.1), lightMat); fl.position.set(-wid / 2 + 0.42, 0.82, -len / 2 - 0.02);
+      const fr = fl.clone(); fr.position.x = wid / 2 - 0.42; g.add(fl, fr);
+      const tl = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.22, 0.1), tailMat); tl.position.set(-wid / 2 + 0.42, 0.82, len / 2 + 0.02);
+      const tr = tl.clone(); tr.position.x = wid / 2 - 0.42; g.add(tl, tr);
+      const cargoBox = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.7, 1.2), new THREE.MeshLambertMaterial({ color: 0xfacc15 }));
+      cargoBox.position.set(0, type === 'pickup' ? 1.55 : 2.25, type === 'pickup' ? 1.15 : 0.2);
+      cargoBox.visible = false; g.add(cargoBox);
+      g.userData = { wheels, cargoBox }; return g;
+    }
+
+    let playerCar = createCarMesh(CARS[currentCarIdx].color, CARS[currentCarIdx].roof, CARS[currentCarIdx].type);
+    scene.add(playerCar);
+
+    const playerPed = new THREE.Group();
+    const pedBody = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 1.25, 8), new THREE.MeshLambertMaterial({ color: 0x3b82f6 }));
+    pedBody.position.y = 0.62;
+    const pedHead = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 10), new THREE.MeshLambertMaterial({ color: 0xfde68a }));
+    pedHead.position.y = 1.5;
+    playerPed.add(pedBody, pedHead); playerPed.visible = false; scene.add(playerPed);
+
+    const cashSpots = [[-32, -26], [32, -26], [-32, 26]].map(([x, z]) => {
+      const bag = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.8, 1.2), new THREE.MeshBasicMaterial({ color: 0x4ade80 }));
+      bag.position.set(x, 0.7, z); scene.add(bag); return { mesh: bag, x, z, active: true };
+    });
+
+    function swapPlayerCar() {
+      const pos = playerCar.position.clone(), rot = playerCar.rotation.y;
+      scene.remove(playerCar); const s = CARS[currentCarIdx];
+      playerCar = createCarMesh(s.color, s.roof, s.type);
+      playerCar.position.copy(pos); playerCar.rotation.y = rot;
+      playerCar.userData.cargoBox.visible = !!cargo; scene.add(playerCar);
+    }
+
+    const traffic = [
+      { mesh: createCarMesh(0xeab308, 0xfef08a, 'sedan'), x: -45, z: 2.8, vx: 0.18, vz: 0, rot: -Math.PI / 2 },
+      { mesh: createCarMesh(0x38bdf8, 0xbae6fd, 'van'), x: 45, z: -2.8, vx: -0.15, vz: 0, rot: Math.PI / 2 },
+      { mesh: createCarMesh(0xa855f7, 0xe9d5ff, 'pickup'), x: -2.8, z: -45, vx: 0, vz: 0.16, rot: Math.PI },
+      { mesh: createCarMesh(0x22c55e, 0xbbf7d0, 'sedan'), x: 2.8, z: 45, vx: 0, vz: -0.16, rot: 0 }
+    ];
+    traffic.forEach(t => { t.mesh.position.set(t.x, 0, t.z); t.mesh.rotation.y = t.rot; scene.add(t.mesh); });
+
+    const people = [], pColors = [0xf472b6, 0xfbbf24, 0x38bdf8, 0xa78bfa, 0x34d399];
+    for (let i = 0; i < 6; i++) {
+      const p = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.3, 1.1, 6), new THREE.MeshLambertMaterial({ color: pColors[i % pColors.length] }));
+      body.position.y = 0.55;
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.26, 8, 8), new THREE.MeshLambertMaterial({ color: 0xfde68a }));
+      head.position.y = 1.3; p.add(body, head); scene.add(p);
+      people.push({ mesh: p, x: -26 + i * 10, z: i % 2 === 0 ? 7.2 : -7.2, dir: i % 2 === 0 ? 1 : -1, spd: 0.035 + i * 0.005 });
+    }
+
+    let speed = 0;
+    function toggleFootMode() {
+      if (!isOnFoot) {
+        if (Math.abs(speed) > 0.08) { msgEl.textContent = "Avval mashinani to'xtating"; return; }
+        isOnFoot = true;
+        playerPed.position.set(playerCar.position.x + 3.1, 0, playerCar.position.z);
+        playerPed.rotation.y = playerCar.rotation.y; playerPed.visible = true;
+        el('modeTxt').textContent = 'Piyoda'; el('walkBtn').textContent = "O'tirish (E)";
+        msgEl.textContent = "Piyoda: yashil sumkalarni yig'ing";
+      } else {
+        if (playerPed.position.distanceTo(playerCar.position) > 6.5) { msgEl.textContent = "Mashinaga yaqinroq keling"; return; }
+        isOnFoot = false; playerPed.visible = false;
+        el('modeTxt').textContent = 'Mashina'; el('walkBtn').textContent = 'Tushish (E)';
+        msgEl.textContent = "Mashinaga qaytdingiz";
+      }
+    }
+    el('walkBtn').onclick = toggleFootMode;
+
+    const keys = {};
+    window.addEventListener('keydown', e => { const k = e.key.toLowerCase(); keys[k] = true; if (k === 'e') toggleFootMode(); });
+    window.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
+
+    const activePointers = new Map();
+    function recomputeKeys() { keys.w = keys.a = keys.s = keys.d = false; activePointers.forEach(k => { keys[k] = true; }); }
+    document.querySelectorAll('.pad-btn[data-key]').forEach(btn => {
+      const k = btn.dataset.key;
+      btn.addEventListener('pointerdown', e => { e.preventDefault(); btn.setPointerCapture(e.pointerId); activePointers.set(e.pointerId, k); btn.classList.add('active'); recomputeKeys(); });
+      const release = e => { if (activePointers.has(e.pointerId)) { activePointers.delete(e.pointerId); btn.classList.remove('active'); recomputeKeys(); } };
+      btn.addEventListener('pointerup', release); btn.addEventListener('pointercancel', release); btn.addEventListener('lostpointercapture', release);
+    });
+
+    async function requestLandscape() {
+      try { if (document.documentElement.requestFullscreen && !document.fullscreenElement) await document.documentElement.requestFullscreen(); } catch (_) {}
+      try { if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape'); } catch (_) {}
+      msgEl.textContent = "Telefonni yonbosh burang";
+    }
+    el('rotateBtn').onclick = requestLandscape;
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    function toMini(x, z, size) { const scale = (size - 12) / 140; return [size / 2 + x * scale, size / 2 + z * scale]; }
+    function drawMinimap(focusPos, focusRot, targetPos) {
+      const size = miniCanvas.width, c = miniCtx;
+      c.clearRect(0, 0, size, size);
+      c.fillStyle = 'rgba(71, 85, 105, 0.85)';
+      c.fillRect(6, size / 2 - 4, size - 12, 8); c.fillRect(size / 2 - 4, 6, 8, size - 12);
+      const dot = (pos, color, r = 3.5) => { const [mx, mz] = toMini(pos.x, pos.z, size); c.fillStyle = color; c.beginPath(); c.arc(mx, mz, r, 0, Math.PI * 2); c.fill(); };
+      dot(bazar.position, '#f59e0b'); dot(bakery.position, '#0ea5e9'); dot(ombor.position, '#22c55e'); dot(gas.position, '#a855f7');
+      cashSpots.forEach(s => { if (s.active) dot({ x: s.x, z: s.z }, '#4ade80', 2); });
+      const [tx, tz] = toMini(targetPos.x, targetPos.z, size);
+      c.strokeStyle = '#fef08a'; c.lineWidth = 1.6; c.beginPath(); c.arc(tx, tz, 5.5, 0, Math.PI * 2); c.stroke();
+      if (isOnFoot) dot(playerCar.position, '#fb7185', 2.6);
+      const [px, pz] = toMini(focusPos.x, focusPos.z, size);
+      c.save(); c.translate(px, pz); c.rotate(-focusRot); c.fillStyle = isOnFoot ? '#60a5fa' : '#ffffff';
+      c.beginPath(); c.moveTo(0, -6); c.lineTo(4, 4); c.lineTo(-4, 4); c.closePath(); c.fill(); c.restore();
+    }
+
+    function syncHud() {
+      el('money').textContent = money;
+      const h = Math.max(0, Math.round(hp));
+      el('hpTxt').textContent = h; el('hpFill').style.width = h + '%'; el('hpFill').style.background = h > 50 ? '#22c55e' : h > 25 ? '#f59e0b' : '#ef4444';
+      const f = Math.max(0, Math.round(fuel));
+      el('fuelTxt').textContent = f + '%'; el('fuelFill').style.width = f + '%'; el('fuelFill').style.background = f > 35 ? '#22c55e' : f > 15 ? '#f59e0b' : '#ef4444';
+      el('timerTxt').textContent = cargo ? `${Math.ceil(cargo.leftSec)}s` : '--';
+      el('passiveTxt').textContent = passiveIncome(); el('house').textContent = house; el('shop').textContent = shop; el('green').textContent = green;
+      el('houseBtn').textContent = house >= 3 ? 'Uy MAX' : `Uy (${houseCosts[house]})`; el('houseBtn').disabled = house >= 3 || money < houseCosts[house];
+      el('shopBtn').textContent = shop >= 2 ? "Do'kon MAX" : `Do'kon (${shopCosts[shop]})`; el('shopBtn').disabled = shop >= 2 || money < shopCosts[shop];
+      el('greenBtn').textContent = green >= 2 ? 'Issiqxona MAX' : `Issiqxona (${greenCosts[green]})`; el('greenBtn').disabled = green >= 2 || money < greenCosts[green];
+      const nextIdx = (currentCarIdx + 1) % CARS.length, next = CARS[nextIdx];
+      el('carBtn').textContent = unlockedCars.includes(nextIdx) ? `${CARS[currentCarIdx].name}->${next.name}` : `Ol: ${next.name} (${next.cost})`;
+      el('carBtn').disabled = !unlockedCars.includes(nextIdx) && money < next.cost;
+      el('repairBtn').disabled = money < 100 || hp >= 99; el('refuelBtn').disabled = money < 120 || fuel >= 99;
+    }
+
+    el('houseBtn').onclick = () => { if (house < 3 && money >= houseCosts[house]) { money -= houseCosts[house]; house++; rebuildPlots(); save(); syncHud(); } };
+    el('shopBtn').onclick = () => { if (shop < 2 && money >= shopCosts[shop]) { money -= shopCosts[shop]; shop++; rebuildPlots(); save(); syncHud(); } };
+    el('greenBtn').onclick = () => { if (green < 2 && money >= greenCosts[green]) { money -= greenCosts[green]; green++; rebuildPlots(); save(); syncHud(); } };
+    el('carBtn').onclick = () => {
+      const nextIdx = (currentCarIdx + 1) % CARS.length;
+      if (unlockedCars.includes(nextIdx)) { currentCarIdx = nextIdx; msgEl.textContent = `${CARS[currentCarIdx].name} tanlandi`; }
+      else if (money >= CARS[nextIdx].cost) { money -= CARS[nextIdx].cost; unlockedCars.push(nextIdx); currentCarIdx = nextIdx; msgEl.textContent = `Yangi: ${CARS[currentCarIdx].name}`; }
+      swapPlayerCar(); save(); syncHud();
+    };
+    el('repairBtn').onclick = () => { if (money >= 100 && hp < 99) { money -= 100; hp = 100; msgEl.textContent = "Ta'mirlandi"; save(); syncHud(); } };
+    el('refuelBtn').onclick = () => { if (money >= 120 && fuel < 99) { money -= 120; fuel = 100; msgEl.textContent = "Benzin to'la"; save(); syncHud(); } };
+    el('resetBtn').onclick = () => {
+      localStorage.removeItem('tinch_kvartal_3d_v2');
+      money = 0; hp = 100; fuel = 100; house = 0; shop = 0; green = 0; unlockedCars = [0]; currentCarIdx = 0; cargo = null; speed = 0; isOnFoot = false;
+      playerPed.visible = false; el('modeTxt').textContent = 'Mashina'; el('walkBtn').textContent = 'Tushish (E)';
+      playerCar.position.set(0, 0, 0); playerCar.rotation.y = 0; swapPlayerCar(); rebuildPlots(); syncHud();
+    };
+
+    setInterval(() => { const inc = passiveIncome(); if (inc > 0) { money += inc; msgEl.textContent = `Passiv: +${inc}`; save(); syncHud(); } }, 8000);
+
+    function applyDamage(amount) {
+      if (hitCooldown > 0) return; hitCooldown = 35; hp = Math.max(0, hp - amount); showHitAlert("Urilding! HP yo'qotding");
+      if (hp <= 0) { const fee = Math.min(money, 80); money -= fee; hp = 55; speed = 0; playerCar.position.set(0, 0, 0); msgEl.textContent = `Evakuator (-${fee})`; }
+      save(); syncHud();
+    }
+
+    let lastTime = performance.now(), hudTick = 0;
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, (now - lastTime) / 1000); lastTime = now;
+      if (hitCooldown > 0) hitCooldown--;
+      const spec = CARS[currentCarIdx];
+
+      if (isOnFoot) {
+        if (keys['a'] || keys['arrowleft']) playerPed.rotation.y += 0.055;
+        if (keys['d'] || keys['arrowright']) playerPed.rotation.y -= 0.055;
+        const walkSpd = (keys['w'] || keys['arrowup']) ? 0.14 : (keys['s'] || keys['arrowdown']) ? -0.09 : 0;
+        playerPed.position.x = Math.max(-62, Math.min(62, playerPed.position.x - Math.sin(playerPed.rotation.y) * walkSpd));
+        playerPed.position.z = Math.max(-62, Math.min(62, playerPed.position.z - Math.cos(playerPed.rotation.y) * walkSpd));
+        cashSpots.forEach(s => {
+          s.mesh.rotation.y += 0.04;
+          if (s.active && playerPed.position.distanceTo(s.mesh.position) < 2.6) {
+            s.active = false; s.mesh.visible = false; money += 120; msgEl.textContent = "Yashirin sumka: +120 so'm!"; save(); syncHud();
+            setTimeout(() => { s.active = true; s.mesh.visible = true; }, 22000);
+          }
+        });
+        drawSpeedometer(0);
+      } else {
+        const hasFuel = fuel > 0.2; let accel = 0;
+        if (hasFuel) { if (keys['w'] || keys['arrowup']) accel = spec.accel; if (keys['s'] || keys['arrowdown']) accel = -spec.accel * 0.72; }
+        speed = Math.max(-0.22, Math.min(spec.maxSpd, (speed + accel) * 0.96));
+        if (Math.abs(speed) > 0.01) {
+          const dir = speed >= 0 ? 1 : -1;
+          if (keys['a'] || keys['arrowleft']) playerCar.rotation.y += 0.032 * dir;
+          if (keys['d'] || keys['arrowright']) playerCar.rotation.y -= 0.032 * dir;
+          if (hasFuel) {
+            fuel = Math.max(0, fuel - spec.fuelBurn * (0.25 + 0.75 * Math.min(1, Math.abs(speed) / spec.maxSpd)) * dt);
+            hudTick += dt; if (hudTick >= 0.4) { hudTick = 0; syncHud(); }
+          }
+        }
+        const prevX = playerCar.position.x, prevZ = playerCar.position.z;
+        playerCar.position.x = Math.max(-62, Math.min(62, playerCar.position.x - Math.sin(playerCar.rotation.y) * speed));
+        playerCar.position.z = Math.max(-62, Math.min(62, playerCar.position.z - Math.cos(playerCar.rotation.y) * speed));
+        playerCar.userData.wheels.forEach(w => w.rotation.x -= speed * 0.9);
+        let crashed = false;
+        traffic.forEach(t => {
+          t.x += t.vx; t.z += t.vz;
+          if (t.vx > 0 && t.x > 65) t.x = -65; if (t.vx < 0 && t.x < -65) t.x = 65;
+          if (t.vz > 0 && t.z > 65) t.z = -65; if (t.vz < 0 && t.z < -65) t.z = 65;
+          t.mesh.position.set(t.x, 0, t.z); t.mesh.userData.wheels.forEach(w => w.rotation.x -= 0.18);
+          if (playerCar.position.distanceTo(t.mesh.position) < 3.4) crashed = true;
+        });
+        if (!crashed) for (const [tx, tz] of trees) if (Math.hypot(playerCar.position.x - tx, playerCar.position.z - tz) < 2.6) { crashed = true; break; }
+        if (crashed) { playerCar.position.set(prevX, 0, prevZ); speed *= -0.35; applyDamage(12); }
+        drawSpeedometer(Math.abs(speed) * 260);
+      }
+
+      people.forEach(p => { p.x += p.dir * p.spd; if (p.x > 34) p.dir = -1; if (p.x < -34) p.dir = 1; p.mesh.position.set(p.x, 0, p.z); });
+      if (cargo) { cargo.leftSec = Math.max(0, cargo.leftSec - dt); el('timerTxt').textContent = `${Math.ceil(cargo.leftSec)}s`; }
+
+      const focusPos = isOnFoot ? playerPed.position : playerCar.position;
+      const focusRot = isOnFoot ? playerPed.rotation.y : playerCar.rotation.y;
+      if (!isOnFoot) {
+        if (focusPos.distanceTo(gas.position) < 8.5) {
+          let ch = false;
+          if (fuel < 98 && money >= 60) { money -= 60; fuel = 100; ch = true; }
+          if (hp < 98 && money >= 70) { money -= 70; hp = 100; ch = true; }
+          if (ch) { msgEl.textContent = "Zapravkada xizmat"; save(); syncHud(); }
+        }
+        if (!cargo) {
+          if (focusPos.distanceTo(bazar.position) < 8.5) { cargo = { reward: 280, leftSec: 45 }; playerCar.userData.cargoBox.visible = true; msgEl.textContent = "Bozor yuki -> Ombor"; syncHud(); }
+          else if (focusPos.distanceTo(bakery.position) < 8.5) { cargo = { reward: 410, leftSec: 45 }; playerCar.userData.cargoBox.visible = true; msgEl.textContent = "Novvoyxona yuki -> Ombor"; syncHud(); }
+        } else if (focusPos.distanceTo(ombor.position) < 9.5) {
+          const timeBonus = cargo.leftSec > 15 ? 90 : cargo.leftSec > 0 ? 40 : 0;
+          const total = cargo.reward + spec.bonus + house * 35 + green * 65 + timeBonus;
+          money += total; cargo = null; playerCar.userData.cargoBox.visible = false; msgEl.textContent = `+${total} so'm`; save(); syncHud();
+        }
+      }
+
+      const needGas = !isOnFoot && fuel < 25;
+      const targetPos = needGas ? gas.position : (cargo ? ombor.position : bazar.position);
+      const targetLabel = needGas ? 'Zapravka' : (cargo ? 'Ombor' : 'Bozor');
+      navArrow.position.set(targetPos.x, 0, targetPos.z);
+      cone.position.y = 11.5 + Math.sin(now * 0.006) * 1.1; cone.rotation.y += 0.05;
+      const dist = Math.round(focusPos.distanceTo(targetPos));
+      const angleDeg = Math.round((Math.atan2(targetPos.x - focusPos.x, -(targetPos.z - focusPos.z)) * 180) / Math.PI);
+      const dirIcon = angleDeg > 25 && angleDeg < 155 ? '&#8599;' : angleDeg >= 155 || angleDeg <= -155 ? '&#8595;' : angleDeg < -25 ? '&#8598;' : '&#8593;';
+      el('navPill').innerHTML = `${dirIcon} ${targetLabel}: ${dist}m`;
+
+      drawMinimap(focusPos, focusRot, targetPos);
+      const camDist = isOnFoot ? 10 : 16, camH = isOnFoot ? 6.5 : 10;
+      const camOffset = new THREE.Vector3(0, camH, camDist).applyAxisAngle(new THREE.Vector3(0, 1, 0), focusRot);
+      camera.position.lerp(focusPos.clone().add(camOffset), 0.09);
+      camera.lookAt(focusPos.x, focusPos.y + 1.5, focusPos.z);
+      renderer.render(scene, camera);
+    }
+
+    syncHud();
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>
